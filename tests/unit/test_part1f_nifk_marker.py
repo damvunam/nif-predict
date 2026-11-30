@@ -45,9 +45,11 @@ def test_canonical_gene_family_rejects_false_nifk_name():
     # The old false marker name must NOT map to nifK anymore.
     assert _canonical_gene_family("2-Hacid_dh_C") == "2-Hacid_dh_C"
     assert "2-Hacid_dh_C" not in PFAM_NAME_TO_GENE_MAP
-    # The other two core names are untouched.
+    # Fer4_NifH still maps to nifH. Oxidored_nitro no longer maps to
+    # nifD (Part 1g: PF00148 replaced by TIGR01282).
     assert _canonical_gene_family("Fer4_NifH") == "nifH"
-    assert _canonical_gene_family("Oxidored_nitro") == "nifD"
+    assert _canonical_gene_family("Oxidored_nitro") == "Oxidored_nitro"
+    assert "Oxidored_nitro" not in PFAM_NAME_TO_GENE_MAP
 
 
 def test_score_families_with_real_nifk():
@@ -75,10 +77,8 @@ def test_cluster_filter_core_k_families_use_tigr01286():
 def test_setup_script_downloads_nifk_from_pgap_not_pfam():
     setup = _load_setup_module()
     assert "nifK" not in setup.CORE_PFAM_ACCESSIONS
-    assert setup.CORE_PFAM_ACCESSIONS == {
-        "nifH": "PF00142",
-        "nifD": "PF00148",
-    }
+    # Part 1g: nifD also left CORE_PFAM_ACCESSIONS (TIGR01282 from PGAP).
+    assert setup.CORE_PFAM_ACCESSIONS == {"nifH": "PF00142"}
     nifk_spec = next(s for s in setup.HMM_REGISTRY if s.name == "nifK")
     assert nifk_spec.is_core is True
     assert nifk_spec.download_url == (

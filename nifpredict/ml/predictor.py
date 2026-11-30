@@ -12,11 +12,11 @@ from nifpredict.ml.data import NCBIDownloader, NCBIExtractor
 from nifpredict.ml.features import ClusterFilter, GenomeFeatureExtractor, HMMAnnotator
 
 # NAME của model trong file .hmm -> gen nif tương ứng.
-# annotate_faa đặt gene_family bằng NAME (Fer4_NifH, Oxidored_nitro,
-# nifK), không phải accession (PF00142/148, TIGR01286).
-# Regex nif([HDK]) chỉ cứu được Fer4_NifH; Oxidored_nitro không chứa
-# chuỗi "nif" nên không map sẽ rớt khỏi cụm, đối chứng dương Azotobacter
-# vinelandii DJ ra âm tính giả dù HMM tìm đủ hit.
+# annotate_faa đặt gene_family bằng NAME (Fer4_NifH, nifD, nifK),
+# không phải accession (PF00142, TIGR01282, TIGR01286).
+# Regex nif([HDK]) chỉ cứu được Fer4_NifH; các NAME không chứa chuỗi
+# "nif" mà không có trong map sẽ rớt khỏi cụm (đối chứng dương
+# Azotobacter vinelandii DJ từng ra âm tính giả vì vậy, xem Part 1e).
 #
 # LƯU Ý (Part 1f): PF02826 (2-Hacid_dh_C) từng map vào nifK nhưng là
 # marker sai — nó bắt các 2-hydroxyacid dehydrogenase chuyển hóa thường
@@ -24,9 +24,15 @@ from nifpredict.ml.features import ClusterFilter, GenomeFeatureExtractor, HMMAnn
 # thật. NifK thật được phát hiện bằng TIGR01286 (PGAP 19.0, NAME "nifK",
 # map ở nhánh {"nifH", "nifD", "nifK"} trong _canonical_gene_family).
 # "2-Hacid_dh_C" CỐ TÌNH không có trong map này nữa.
+#
+# LƯU Ý (Part 1g): PF00148 (Oxidored_nitro) từng map vào nifD nhưng là
+# domain chung cho cả NifD/NifK/NifE/NifN — nó bắt 11 protein trên đối
+# chứng GCF_000021045.1, trong đó chỉ 1 là NifD thật. NifD thật được
+# phát hiện bằng TIGR01282 (PGAP 19.0, NAME "nifD", pilot 27/11: đúng
+# 1 hit, chính NifD thật WP_012698832.1, 871.6 bit, không chạm NifK/NifH).
+# "Oxidored_nitro" CỐ TÌNH không có trong map này nữa.
 PFAM_NAME_TO_GENE_MAP = {
     "Fer4_NifH": "nifH",
-    "Oxidored_nitro": "nifD",
 }
 
 
@@ -68,18 +74,20 @@ def _score_families(families: set[str]) -> tuple[float, bool]:
 
 
 def _drop_duplicate_nifd_hits(df_all_hits: pd.DataFrame) -> pd.DataFrame:
-    """Bỏ dòng nifD (PF00148) của protein đã có dòng nifK (TIGR01286).
+    """Bỏ dòng nifD của protein đã có dòng nifK (khử nhãn kép).
 
-    PF00148 (Oxidored_nitro) là domain chung cho cả NifD và NifK, nên
-    một protein NifK thật bị ghi nhãn kép: nifD (từ PF00148) + nifK
-    (từ TIGR01286). Không khử thì ClusterFilter tính cả hai nhãn cho
-    cùng 1 protein: genome chỉ có nifH + nifK (thiếu nifD thật) bị chấm
-    100.0 thay vì 65.0 (dương tính giả), và 1 protein nifK đơn lẻ cũng
-    đủ has_catalytic_core để gắn "complete". Ưu tiên model đặc hiệu
-    TIGR01286, giữ lại dòng nifK.
-    Suy luận này đúng vì nguồn duy nhất cho nhãn nifK là TIGR01286 và
-    nguồn duy nhất cho nhãn nifD là PF00148 — không có model nào khác
-    trong self.profiles cho ra hai nhãn này.
+    Trước Part 1g, nifD được quét bằng PF00148 (Oxidored_nitro), domain
+    chung cho cả NifD và NifK, nên một protein NifK thật bị ghi nhãn kép:
+    nifD (từ PF00148) + nifK (từ TIGR01286). Không khử thì ClusterFilter
+    tính cả hai nhãn cho cùng 1 protein: genome chỉ có nifH + nifK (thiếu
+    nifD thật) bị chấm 100.0 thay vì 65.0 (dương tính giả), và 1 protein
+    nifK đơn lẻ cũng đủ has_catalytic_core để gắn "complete". Ưu tiên
+    model đặc hiệu TIGR01286, giữ lại dòng nifK.
+    Từ Part 1g, nifD được quét bằng TIGR01282 (không bao giờ chạm NifK)
+    nên nhãn kép không còn xảy ra trên dữ liệu thật; hàm này giữ lại làm
+    lưới an toàn cho mọi bảng hit có 1 protein mang cả 2 nhãn nifD/nifK.
+    Suy luận này đúng vì nguồn duy nhất cho nhãn nifK là TIGR01286 —
+    không có model nào khác trong self.profiles cho ra nhãn nifK.
     """
     if df_all_hits.empty or "gene_family" not in df_all_hits.columns:
         return df_all_hits
@@ -123,7 +131,9 @@ class NifPredictor:
 
         self.profiles = {
             "PF00142": paths.ML_HMM_PROFILES / "nifH.hmm",
-            "PF00148": paths.ML_HMM_PROFILES / "nifD.hmm",
+            # nifD: TIGR01282 (PGAP 19.0), KHÔNG phải PF00148 — xem ghi
+            # chú ở PFAM_NAME_TO_GENE_MAP. File vẫn tên nifD.hmm.
+            "TIGR01282": paths.ML_HMM_PROFILES / "nifD.hmm",
             # nifK: TIGR01286 (PGAP 19.0), KHÔNG phải PF02826 — xem ghi
             # chú ở PFAM_NAME_TO_GENE_MAP. File vẫn tên nifK.hmm.
             "TIGR01286": paths.ML_HMM_PROFILES / "nifK.hmm"
@@ -173,9 +183,9 @@ class NifPredictor:
             return pd.DataFrame()
 
         df_all_hits = pd.concat(hit_frames, ignore_index=True)
-        # Khử nhãn kép: cùng 1 protein NifK bị PF00148 ghi nifD và
-        # TIGR01286 ghi nifK (xem _drop_duplicate_nifd_hits). Khử trước
-        # khi ghi TSV để bảng hit, cụm và feature dùng chung 1 bản sạch.
+        # Khử nhãn kép: cùng 1 protein mang cả 2 nhãn nifD/nifK
+        # (xem _drop_duplicate_nifd_hits). Khử trước khi ghi TSV để
+        # bảng hit, cụm và feature dùng chung 1 bản sạch.
         df_all_hits = _drop_duplicate_nifd_hits(df_all_hits)
         df_all_hits.to_csv(
             annotation_dir / f"{accession}_hmm_hits.tsv", sep="\t", index=False

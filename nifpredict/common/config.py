@@ -21,11 +21,15 @@ PROJECT_ROOT = paths.REPO_ROOT
 # Ánh xạ chuẩn 2 chiều giữa accession của model HMM và Gene Symbol.
 # "PFAM" trong tên là tên cũ: từ Part 1f map còn chứa accession
 # TIGRFAMs/NCBIFAMs (TIGR01286, model nifK của PGAP 19.0) vì Pfam
-# không có model nào đặc hiệu nifK. PF02826 (2-Hacid_dh_C) đã bỏ khỏi
-# map này: nó bắt các 2-hydroxyacid dehydrogenase thường, không phải NifK.
+# không có model nào đặc hiệu nifK; từ Part 1g thêm TIGR01282 (model
+# nifD của PGAP 19.0) vì Pfam cũng không có model đặc hiệu nifD.
+# PF02826 (2-Hacid_dh_C) đã bỏ khỏi map này: nó bắt các 2-hydroxyacid
+# dehydrogenase thường, không phải NifK. PF00148 (Oxidored_nitro) đã
+# bỏ khỏi map này (Part 1g): domain chung NifD/NifK/NifE/NifN, bắt
+# 11 protein mà chỉ 1 là NifD thật.
 PFAM_TO_GENE_MAP: dict[str, str] = {
     "PF00142": "nifH",
-    "PF00148": "nifD",
+    "TIGR01282": "nifD",
     "TIGR01286": "nifK",
     "PF05910": "anfG",
     "PF05911": "vnfG",

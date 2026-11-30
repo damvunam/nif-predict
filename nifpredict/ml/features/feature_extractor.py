@@ -30,7 +30,9 @@ def compute_neg_log10_evalue(evalue_series: pd.Series, epsilon: float = 1e-300) 
 class MarkerClusterExtractor:
     CORE_FAMILY_ALIASES = {
         "nifH": frozenset({"nifH", "PF00142", "nitrogenase_reductase"}),
-        "nifD": frozenset({"nifD", "PF00148"}),
+        # nifD: TIGR01282 (PGAP 19.0). PF00148 đã bỏ (Part 1g): domain
+        # chung NifD/NifK/NifE/NifN, bắt 11 protein mà chỉ 1 là NifD thật.
+        "nifD": frozenset({"nifD", "TIGR01282"}),
         # nifK: TIGR01286 (PGAP 19.0). PF02826 đã bỏ (Part 1f): nó bắt
         # các 2-hydroxyacid dehydrogenase thường, không phải NifK.
         "nifK": frozenset({"nifK", "TIGR01286"}),
@@ -42,7 +44,7 @@ class MarkerClusterExtractor:
         aux_pfams: dict[str, str] | None = None,
         epsilon: float = 1e-300,
     ) -> None:
-        self.core_pfams = core_pfams or {"nifH": "PF00142", "nifD": "PF00148", "nifK": "TIGR01286"}
+        self.core_pfams = core_pfams or {"nifH": "PF00142", "nifD": "TIGR01282", "nifK": "TIGR01286"}
         self.aux_pfams = aux_pfams or {
             "anfG": "PF05910", "vnfG": "PF05911", "fixA": "PF01202",
             "fixB": "PF02525", "fixC": "PF02526", "fixX": "PF01802"

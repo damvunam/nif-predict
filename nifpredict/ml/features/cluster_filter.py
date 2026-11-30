@@ -42,7 +42,7 @@ class ClusterFilter:
         "PF00142",
         "nitrogenase_reductase",
     }
-    CORE_D_FAMILIES: set[str] = {"nifD", "vnfD", "anfD", "PF00148"}
+    CORE_D_FAMILIES: set[str] = {"nifD", "vnfD", "anfD", "TIGR01282"}
     CORE_K_FAMILIES: set[str] = {"nifK", "vnfK", "anfK", "TIGR01286"}
 
     VNF_SPECIFIC: set[str] = {"vnfG", "vnfEN", "vnfH", "vnfD", "vnfK", "PF05911"}

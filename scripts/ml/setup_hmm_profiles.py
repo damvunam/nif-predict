@@ -58,7 +58,22 @@ class HMMProfileSpec:
 HMM_REGISTRY: list[HMMProfileSpec] = [
     # 1. Gen lõi cố định đạm Mo-nitrogenase
     HMMProfileSpec("nifH", "nifH.hmm", "core_nif", is_core=True),
-    HMMProfileSpec("nifD", "nifD.hmm", "core_nif", is_core=True),
+    # nifD KHÔNG trích từ Pfam-A: PF00148 (Oxidored_nitro) là domain
+    # chung cho cả NifD/NifK/NifE/NifN — nó bắt 11 protein trên đối chứng
+    # GCF_000021045.1, trong đó chỉ 1 là NifD thật, và chính sự bắt chéo
+    # này gây nhãn kép NifK (xem _drop_duplicate_nifd_hits, Part 1f-fix).
+    # Model đặc hiệu nifD là TIGR01282 (PGAP 19.0, equivalog, TC 653.55),
+    # đã có trong config/hmm_panel_pgap_19.yaml với SHA-256 ghim sẵn;
+    # pilot 27/11: đúng 1 hit trên proteome đối chứng, chính là NifD thật
+    # WP_012698832.1 (871.6 bit), không chạm NifK/NifH.
+    HMMProfileSpec(
+        "nifD",
+        "nifD.hmm",
+        "core_nif",
+        is_core=True,
+        download_url="https://ftp.ncbi.nlm.nih.gov/hmm/19.0/hmm_PGAP.HMM/TIGR01282.1.HMM",
+        expected_sha256="d7bb0e2ffc7dd79f30336bc2283ae2b1d7aea29d144b8a28f50b11c641a65a55",
+    ),
     # nifK KHÔNG trích từ Pfam-A: PF02826 (2-Hacid_dh_C) là marker sai —
     # nó bắt các 2-hydroxyacid dehydrogenase chuyển hóa thường (11 hit giả
     # trên đối chứng GCF_000021045.1) và không bao giờ bắt NifK thật.
@@ -308,15 +323,17 @@ def generate_manifest(
     return manifest_path
 
 
-# Accession Pfam của 2 gen lõi mà NifPredictor cần trích từ Pfam-A
-# (nifH, nifD). nifK KHÔNG còn ở đây: model Pfam cũ PF02826 là marker
+# Accession Pfam của gen lõi mà NifPredictor cần trích từ Pfam-A
+# (chỉ còn nifH). nifK KHÔNG còn ở đây: model Pfam cũ PF02826 là marker
 # sai (xem ghi chú ở spec nifK trong HMM_REGISTRY); nifK giờ tải riêng
-# từ PGAP 19.0 (TIGR01286) qua download_url của spec. Trước đây không có
+# từ PGAP 19.0 (TIGR01286) qua download_url của spec. nifD cũng KHÔNG
+# còn ở đây (Part 1g): model Pfam cũ PF00148 là domain chung NifD/NifK/
+# NifE/NifN, bắt 11 protein mà chỉ 1 là NifD thật; nifD giờ tải riêng từ
+# PGAP 19.0 (TIGR01282) qua download_url của spec. Trước đây không có
 # bước trích nào, nên setup_hmm luôn exit 1 vì thiếu gen lõi, và predictor
 # không bao giờ có profile để quét.
 CORE_PFAM_ACCESSIONS: dict[str, str] = {
     "nifH": "PF00142",
-    "nifD": "PF00148",
 }
 
 
