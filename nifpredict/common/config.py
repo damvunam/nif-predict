@@ -18,11 +18,15 @@ from nifpredict.common import paths
 # Base Directory Resolution (FIX A: single source in nifpredict.common.paths)
 PROJECT_ROOT = paths.REPO_ROOT
 
-# Ánh xạ chuẩn 2 chiều giữa Pfam Accession và Gene Symbol
+# Ánh xạ chuẩn 2 chiều giữa accession của model HMM và Gene Symbol.
+# "PFAM" trong tên là tên cũ: từ Part 1f map còn chứa accession
+# TIGRFAMs/NCBIFAMs (TIGR01286, model nifK của PGAP 19.0) vì Pfam
+# không có model nào đặc hiệu nifK. PF02826 (2-Hacid_dh_C) đã bỏ khỏi
+# map này: nó bắt các 2-hydroxyacid dehydrogenase thường, không phải NifK.
 PFAM_TO_GENE_MAP: dict[str, str] = {
     "PF00142": "nifH",
     "PF00148": "nifD",
-    "PF02826": "nifK",
+    "TIGR01286": "nifK",
     "PF05910": "anfG",
     "PF05911": "vnfG",
     "PF01202": "fixA",

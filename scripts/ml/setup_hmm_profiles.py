@@ -11,6 +11,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -58,7 +59,21 @@ HMM_REGISTRY: list[HMMProfileSpec] = [
     # 1. Gen lõi cố định đạm Mo-nitrogenase
     HMMProfileSpec("nifH", "nifH.hmm", "core_nif", is_core=True),
     HMMProfileSpec("nifD", "nifD.hmm", "core_nif", is_core=True),
-    HMMProfileSpec("nifK", "nifK.hmm", "core_nif", is_core=True),
+    # nifK KHÔNG trích từ Pfam-A: PF02826 (2-Hacid_dh_C) là marker sai —
+    # nó bắt các 2-hydroxyacid dehydrogenase chuyển hóa thường (11 hit giả
+    # trên đối chứng GCF_000021045.1) và không bao giờ bắt NifK thật.
+    # Model đặc hiệu nifK là TIGR01286 (PGAP 19.0, equivalog, TC 427.3),
+    # đã có trong config/hmm_panel_pgap_19.yaml với SHA-256 ghim sẵn;
+    # pilot 27/11: đúng 1 hit trên proteome đối chứng, chính là NifK thật
+    # WP_012698833.1 (990.8 bit), không chạm NifD/NifH hay 11 dehydrogenase.
+    HMMProfileSpec(
+        "nifK",
+        "nifK.hmm",
+        "core_nif",
+        is_core=True,
+        download_url="https://ftp.ncbi.nlm.nih.gov/hmm/19.0/hmm_PGAP.HMM/TIGR01286.1.HMM",
+        expected_sha256="4381fc8b7f3f52276cab4917dff26e57a00cd08ec9e3eec32fc2eebe9436f981",
+    ),
     # nifE/nifN/nifB không phải is_core: predictor chỉ quét nifH/D/K,
     # 3 gen này nằm trong accessory_genes của config.yaml, không có URL
     # tải riêng và không có mục trích từ Pfam-A. Để is_core=True thì
@@ -96,6 +111,20 @@ HMM_REGISTRY: list[HMMProfileSpec] = [
 ]
 
 HMM_INDEX_EXTENSIONS: set[str] = {".h3f", ".h3i", ".h3m", ".h3p"}
+
+
+def _remove_profile_and_indexes(hmm_path: Path) -> None:
+    """Xoá một file profile HMM cùng các chỉ mục hmmpress đi kèm.
+
+    Chỉ mục có thể mang tên ``<tên>.hmm.h3*`` hoặc ``<stem>.h3*``
+    (xem is_hmm_pressed); xoá cả hai dạng để không còn file stale nào
+    trỏ vào nội dung cũ sau khi profile bị thay.
+    """
+    hmm_path.unlink(missing_ok=True)
+    parent = hmm_path.parent
+    for ext in HMM_INDEX_EXTENSIONS:
+        (parent / f"{hmm_path.name}{ext}").unlink(missing_ok=True)
+        (parent / f"{hmm_path.stem}{ext}").unlink(missing_ok=True)
 
 
 def verify_sha256(file_path: Path, expected_hash: str) -> bool:
@@ -151,6 +180,53 @@ def download_and_extract_profile(
         logger.error(f"Lỗi khi tải/giải nén {spec.name}: {str(err)}")
         gz_tmp_path.unlink(missing_ok=True)
         return False
+
+
+def download_plain_profile(
+    spec: HMMProfileSpec, dest_dir: Path, timeout: int = 60
+) -> bool:
+    """Tải xuống một file .hmm text (không nén) và kiểm tra SHA-256.
+
+    Dùng cho các profile không nằm trong Pfam-A.hmm.gz, vd nifK
+    (TIGR01286 từ PGAP 19.0). Khác download_and_extract_profile ở chỗ
+    không giải nén: file tải về chính là file .hmm dùng được ngay.
+    Ghi atomic: tải vào file tạm, kiểm SHA xong mới os.replace sang
+    đích — tiến trình bị ngắt giữa chừng (kể cả KeyboardInterrupt)
+    cũng không để lại file tải dở mang tên profile thật.
+    """
+    if not spec.download_url:
+        logger.error(
+            f"Tệp {spec.filename} không tồn tại và không có URL cấu hình."
+        )
+        return False
+
+    target_hmm = dest_dir / spec.filename
+    tmp_path = target_hmm.with_suffix(".hmm.tmp")
+    logger.info(
+        f"Đang tải {spec.name} từ nguồn: {spec.download_url} (timeout={timeout}s)..."
+    )
+
+    try:
+        with urllib.request.urlopen(
+            spec.download_url, timeout=timeout
+        ) as response, open(tmp_path, "wb") as out_file:
+            shutil.copyfileobj(response, out_file)
+
+        if spec.expected_sha256:
+            logger.info(f"Đang kiểm tra SHA-256 cho {target_hmm.name}...")
+            if not verify_sha256(tmp_path, spec.expected_sha256):
+                logger.error(f"Xác minh SHA-256 thất bại cho {target_hmm.name}!")
+                return False
+
+        os.replace(tmp_path, target_hmm)
+        logger.info(f"Hoàn tất tải {target_hmm.name}")
+        return True
+
+    except Exception as err:
+        logger.error(f"Lỗi khi tải {spec.name}: {str(err)}")
+        return False
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
 
 def is_hmm_pressed(hmm_path: Path) -> bool:
@@ -232,15 +308,15 @@ def generate_manifest(
     return manifest_path
 
 
-# Accession Pfam của 3 gen lõi mà NifPredictor cần. Các spec nifH/nifD/nifK
-# trong HMM_REGISTRY không có download_url riêng: chúng được trích ra từ
-# Pfam-A.hmm (xem extract_profile_from_pfam). Trước đây không có bước trích
-# nào, nên setup_hmm luôn exit 1 vì thiếu gen lõi, và predictor không bao
-# giờ có profile để quét.
+# Accession Pfam của 2 gen lõi mà NifPredictor cần trích từ Pfam-A
+# (nifH, nifD). nifK KHÔNG còn ở đây: model Pfam cũ PF02826 là marker
+# sai (xem ghi chú ở spec nifK trong HMM_REGISTRY); nifK giờ tải riêng
+# từ PGAP 19.0 (TIGR01286) qua download_url của spec. Trước đây không có
+# bước trích nào, nên setup_hmm luôn exit 1 vì thiếu gen lõi, và predictor
+# không bao giờ có profile để quét.
 CORE_PFAM_ACCESSIONS: dict[str, str] = {
     "nifH": "PF00142",
     "nifD": "PF00148",
-    "nifK": "PF02826",
 }
 
 
@@ -293,8 +369,10 @@ def setup_hmm_pipeline(
         f"Khởi chạy quy trình HMM Profiles tại: {profiles_dir.resolve()}"
     )
 
-    # Trích 3 profile lõi từ Pfam-A trước vòng lặp chính: Pfam-A đứng cuối
-    # registry nhưng nifH/D/K lại đứng đầu, và chúng không có URL riêng.
+    # Trích 2 profile lõi (nifH/nifD) từ Pfam-A trước vòng lặp chính:
+    # Pfam-A đứng cuối registry nhưng nifH/D lại đứng đầu, và chúng không
+    # có URL riêng. nifK tải riêng từ PGAP qua download_url của spec
+    # (xem vòng lặp registry dưới), không qua bước trích này.
     pfam_spec = next(
         (s for s in HMM_REGISTRY if s.name == "Pfam-A"), None
     )
@@ -315,11 +393,32 @@ def setup_hmm_pipeline(
     for spec in HMM_REGISTRY:
         hmm_file = profiles_dir / spec.filename
 
+        # Part 1f-fix: file đã có nhưng sai SHA (vd nifK.hmm cũ PF02826
+        # còn sót sau khi đổi model sang TIGR01286) thì xoá để tải lại.
+        # Không kiểm thì predictor dùng lặng lẽ profile cũ: map đã bỏ
+        # "2-Hacid_dh_C" nên hit nifK biến mất mà không báo lỗi.
+        # Chỉ các spec có expected_sha256 mới kiểm được (hiện chỉ có nifK).
+        if hmm_file.is_file() and spec.expected_sha256:
+            if not verify_sha256(hmm_file, spec.expected_sha256):
+                logger.warning(
+                    f"SHA-256 không khớp cho {hmm_file.name} "
+                    f"(có thể là profile cũ), xoá để tải lại..."
+                )
+                _remove_profile_and_indexes(hmm_file)
+
         if not hmm_file.is_file():
             if spec.download_url:
-                if not download_and_extract_profile(
-                    spec, profiles_dir, timeout=60
-                ):
+                # URL .gz (vd Pfam-A.hmm.gz) thì tải + giải nén; URL file
+                # .hmm text (vd TIGR01286.1.HMM của nifK) thì tải thẳng.
+                if spec.download_url.endswith(".gz"):
+                    downloaded = download_and_extract_profile(
+                        spec, profiles_dir, timeout=60
+                    )
+                else:
+                    downloaded = download_plain_profile(
+                        spec, profiles_dir, timeout=60
+                    )
+                if not downloaded:
                     if spec.is_core:
                         missing_core.append(spec.filename)
                     continue
